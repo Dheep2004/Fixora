@@ -1,4 +1,5 @@
 // items = [{ label, value, color }]
+// Renders a row of statistic cards, each with a muted label and a large colored value.
 export default function StatCards({ items }) {
   return (
     <div className="stats">

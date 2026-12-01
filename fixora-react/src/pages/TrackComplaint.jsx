@@ -3,8 +3,8 @@ import { useParams } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import Badge from '../components/Badge.jsx';
 import { api } from '../api/api.js';
-import { STAFF } from '../data/mockData.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useToast } from '../components/Toast.jsx';
 
 const STEPS = ['Submitted', 'Assigned', 'In progress', 'Resolved', 'Feedback'];
 
@@ -17,30 +17,70 @@ function stepsDone(c) {
 
 export default function TrackComplaint() {
   const { user } = useAuth();
-  const { id } = useParams();                                   // from the URL: /complaint/C-1047
-  const complaintId = id || (user.role === 'admin' ? 'C-1047' : 'C-1040');
+  const { id } = useParams();
+  const complaintId = id;
+  const showToast = useToast();
 
-  const [complaint, setComplaint] = useState(undefined);        // undefined = loading, null = not found
-  const [staff, setStaff] = useState(STAFF[0]);
+  const [complaint, setComplaint] = useState(undefined);
+  const [staffList, setStaffList] = useState([]);
+  const [staff, setStaff] = useState('');
   const [commentText, setCommentText] = useState('');
-  const [newComments, setNewComments] = useState([]);           // TODO: save comments through the API
+  const [newComments, setNewComments] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const data = await api.getComplaint(complaintId);
-    setComplaint(data);
-    if (data && data.assignedTo) setStaff(data.assignedTo);
-  }, [complaintId]);
+    if (!complaintId) return;
+    try {
+      const data = await api.getComplaint(complaintId);
+      setComplaint(data);
+      if (data && data.assignedTo) setStaff(data.assignedTo);
+    } catch (err) {
+      console.error(err);
+      showToast('Complaint not found', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [complaintId, showToast]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    api.getStaff().then(setStaffList).catch(() => setStaffList([]));
+  }, [load]);
 
   async function assign() {
-    await api.assignStaff(complaint.id, staff);
-    load();
+    if (!staff) { showToast('Please select a staff member', 'error'); return; }
+    try {
+      await api.assignStaff(complaint.id, staff);
+      showToast(`Complaint assigned to ${staff}`, 'success');
+      load();
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to assign staff', 'error');
+    }
   }
+
+  async function setStatus(nextStatus) {
+    try {
+      await api.updateStatus(complaint.id, nextStatus);
+      showToast(`Status updated to ${nextStatus}`, 'success');
+      load();
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update status', 'error');
+    }
+  }
+
   async function escalate() {
-    await api.escalate(complaint.id);
-    load();
+    try {
+      await api.escalate(complaint.id);
+      showToast('Complaint escalated to High priority', 'success');
+      load();
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to escalate', 'error');
+    }
   }
+
   function addComment(event) {
     event.preventDefault();
     if (!commentText.trim()) return;
@@ -48,8 +88,8 @@ export default function TrackComplaint() {
     setCommentText('');
   }
 
-  if (complaint === undefined) return <Layout title="Complaint" subtitle="Loading..." />;
-  if (complaint === null) return <Layout title="Complaint" subtitle="Complaint not found." />;
+  if (loading) return <Layout title="Complaint" subtitle="Loading..." />;
+  if (complaint === null || !complaintId) return <Layout title="Complaint" subtitle="Complaint not found." />;
 
   const done = stepsDone(complaint);
   const comments = [...(complaint.comments || []), ...newComments];
@@ -65,7 +105,7 @@ export default function TrackComplaint() {
           {STEPS.map((name, i) => (
             <div className={`step ${i < done ? 'done' : ''}`} key={name}>
               <div className="dot">{i + 1}</div>
-              <div><b>{name}</b></div>
+              <div>{name}</div>
             </div>
           ))}
         </section>
@@ -83,11 +123,19 @@ export default function TrackComplaint() {
               <>
                 <label htmlFor="staff">Assign to</label>
                 <select id="staff" value={staff} onChange={(e) => setStaff(e.target.value)}>
-                  {STAFF.map((s) => <option key={s}>{s}</option>)}
+                  <option value="">-- Select staff --</option>
+                  {staffList.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.name} ({s.trade})
+                    </option>
+                  ))}
                 </select>
                 <div className="card-row" style={{ marginTop: 12 }}>
-                  <button className="btn primary" onClick={assign}>Assign staff</button>
-                  <button className="btn" onClick={escalate}>Escalate</button>
+                  <button className="btn primary" onClick={assign} disabled={!staff}>Assign staff</button>
+                  {complaint.status !== 'Resolved' && (
+                    <button className="btn outline" onClick={() => setStatus('Resolved')}>Mark resolved</button>
+                  )}
+                  <button className="btn danger" onClick={escalate}>Escalate</button>
                 </div>
               </>
             )}
@@ -95,6 +143,7 @@ export default function TrackComplaint() {
 
           <section className="card">
             <h2>Updates and comments</h2>
+            {comments.length === 0 && <p className="muted empty-state" style={{ padding: 12, textAlign: 'left' }}>No updates yet.</p>}
             {comments.map((m, i) => (
               <p key={i}><b>{m.author}:</b> <span className="muted">{m.text}</span></p>
             ))}

@@ -1,4 +1,5 @@
-// Horizontal bar chart. rows = [{ label, value }]
+// Simple horizontal bar chart.
+// rows = [{ label, value }]. Bar width scales relative to the largest value.
 export default function Bars({ rows }) {
   const biggest = Math.max(1, ...rows.map((r) => r.value));
   return (

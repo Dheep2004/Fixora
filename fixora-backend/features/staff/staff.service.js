@@ -1,7 +1,9 @@
-const db = require('../../db');
+const Staff = require('../../models/Staff');
 
-function getStaff() {
-  return db.prepare('SELECT name, trade, phone, key FROM staff').all();
+// Fetch all maintenance staff members, sorted alphabetically by name.
+// Used by the admin to see who is available and to populate the assign dropdown.
+async function getStaff() {
+  return Staff.find().sort({ name: 1 }).lean();
 }
 
 module.exports = { getStaff };

@@ -1,20 +1,41 @@
-const db = require('../../db');
-const { computePriority } = require('./priority');
+const Complaint = require('../../models/Complaint');
+const User = require('../../models/User');
 
-const VALID_CATEGORIES = ['Electrical', 'Plumbing', 'Sanitation', 'Classroom', 'Lab equipment', 'Hostel', 'Other'];
+// Keywords that trigger automatic High priority
+const HIGH_KEYWORDS = ['spark', 'fire', 'leak', 'short circuit', 'shock', 'flood'];
+// Keywords that trigger automatic Medium priority
+const MEDIUM_KEYWORDS = ['not working', 'broken', 'overflow'];
 
-const ALLOWED_TRANSITIONS = {
-  'Pending':     ['In progress'],
-  'In progress': ['Resolved'],
-  'Resolved':    [],
-};
-
-function nextCode() {
-  const row = db.prepare('SELECT MAX(CAST(SUBSTR(code, 3) AS INTEGER)) AS n FROM complaints').get();
-  const n = (row.n ?? 1000) + 1;
-  return 'C-' + n;
+// Compute priority from complaint title and description text.
+// High: spark/fire/leak/short circuit/shock/flood
+// Medium: not working/broken/overflow
+// Low: everything else
+function computePriority(title, description) {
+  const text = ((title || '') + ' ' + (description || '')).toLowerCase();
+  if (HIGH_KEYWORDS.some((k) => text.includes(k))) return 'High';
+  if (MEDIUM_KEYWORDS.some((k) => text.includes(k))) return 'Medium';
+  return 'Low';
 }
 
+// Valid complaint categories
+const VALID_CATEGORIES = [
+  'Electrical',
+  'Plumbing',
+  'Sanitation',
+  'Classroom',
+  'Lab equipment',
+  'Hostel',
+  'Other',
+];
+
+// Allowed status transitions: Pending -> In progress -> Resolved
+const ALLOWED_TRANSITIONS = {
+  Pending: ['In progress'],
+  'In progress': ['Resolved'],
+  Resolved: [],
+};
+
+// Throw a 422 error if a status transition is not allowed
 function assertTransition(current, next) {
   if (!ALLOWED_TRANSITIONS[current]?.includes(next)) {
     const err = new Error(`Cannot transition from ${current} to ${next}`);
@@ -23,24 +44,41 @@ function assertTransition(current, next) {
   }
 }
 
-function formatComplaint(row) {
-  if (!row) return null;
+// Convert a Mongoose complaint document into a plain JSON object for the API response.
+// Also resolves the reportedBy ObjectId into a reporter name where available.
+function formatComplaint(doc) {
+  if (!doc) return null;
   return {
-    id:          row.code,
-    title:       row.title,
-    description: row.description,
-    category:    row.category,
-    location:    row.location,
-    priority:    row.priority,
-    status:      row.status,
-    assignedTo:  row.assigned_to ?? null,
-    reportedBy:  row.reporter_name ?? null,
-    createdAt:   row.created_at,
-    comments:    [],
+    id: doc.code,
+    title: doc.title,
+    description: doc.description,
+    category: doc.category,
+    location: doc.location,
+    priority: doc.priority,
+    status: doc.status,
+    assignedTo: doc.assignedTo,
+    reportedBy: doc.reportedByName || null,
+    createdAt: doc.createdAt,
+    photos: doc.photos || [],
+    comments: [],
   };
 }
 
-function createComplaint({ title, description, category, location }, userId, photoFilenames = []) {
+// Generate the next unique complaint code (C-1001, C-1002, ...) based on the latest created complaint.
+async function nextCode() {
+  const last = await Complaint.findOne().sort({ createdAt: -1 }).select('code');
+  let n = 1000;
+  if (last && last.code) {
+    const match = String(last.code).match(/C-(\d+)/);
+    if (match) n = parseInt(match[1], 10);
+  }
+  return 'C-' + (n + 1);
+}
+
+// Create a new complaint.
+// Validates the category, auto-computes priority, generates a code, saves photos.
+// Returns the formatted complaint with the reporter's name.
+async function createComplaint({ title, description, category, location }, userId, photoFilenames = []) {
   if (!VALID_CATEGORIES.includes(category)) {
     const err = new Error(`Invalid category: ${category}`);
     err.status = 400;
@@ -48,95 +86,110 @@ function createComplaint({ title, description, category, location }, userId, pho
   }
 
   const priority = computePriority(title, description);
-  const code = nextCode();
+  const code = await nextCode();
 
-  const insert = db.transaction(() => {
-    const info = db.prepare(
-      'INSERT INTO complaints (code, title, description, category, location, priority, reported_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(code, title, description, category, location, priority, userId);
-
-    const complaintId = info.lastInsertRowid;
-
-    for (const { filename, mimetype } of photoFilenames) {
-      db.prepare(
-        'INSERT INTO attachments (complaint_id, filename, mime_type) VALUES (?, ?, ?)'
-      ).run(complaintId, filename, mimetype);
-    }
-
-    return db.prepare(
-      `SELECT c.*, u.name AS reporter_name
-       FROM complaints c JOIN users u ON u.id = c.reported_by
-       WHERE c.id = ?`
-    ).get(complaintId);
+  const user = await User.findById(userId);
+  const complaint = new Complaint({
+    code,
+    title,
+    description,
+    category,
+    location,
+    priority,
+    status: 'Pending',
+    assignedTo: null,
+    reportedBy: userId,
+    photos: photoFilenames,
   });
+  await complaint.save();
 
-  return formatComplaint(insert());
+  return {
+    ...formatComplaint(complaint),
+    reportedBy: user ? user.name : null,
+  };
 }
 
-function getComplaintByCode(code, requestingUser) {
-  const row = db.prepare(
-    `SELECT c.*, u.name AS reporter_name
-     FROM complaints c JOIN users u ON u.id = c.reported_by
-     WHERE c.code = ?`
-  ).get(code);
-
-  if (!row) {
+// Fetch a single complaint by its unique code.
+// Students can only view complaints they reported; admins can view any.
+async function getComplaintByCode(code, requestingUser) {
+  const complaint = await Complaint.findOne({ code }).lean();
+  if (!complaint) {
     const err = new Error('Complaint not found');
     err.status = 404;
     throw err;
   }
 
-  if (requestingUser.role === 'student' && row.reported_by !== requestingUser.id) {
-    const err = new Error('Forbidden');
-    err.status = 403;
-    throw err;
+  if (requestingUser.role === 'student') {
+    const isOwner = String(complaint.reportedBy) === String(requestingUser.id);
+    if (!isOwner) {
+      const err = new Error('Forbidden');
+      err.status = 403;
+      throw err;
+    }
   }
 
-  return formatComplaint(row);
+  let reporterName = null;
+  if (complaint.reportedBy) {
+    const user = await User.findById(complaint.reportedBy).select('name');
+    if (user) reporterName = user.name;
+  }
+
+  return {
+    ...formatComplaint(complaint),
+    reportedBy: reporterName,
+  };
 }
 
-function listComplaints({ status, category, priority, page = 1, limit = 20 }, adminOnly = true, userId = null) {
-  const conditions = [];
-  const params = [];
+// List complaints with optional filters (status, category, priority) and pagination.
+// If userId is provided, only returns that user's complaints (student view).
+async function listComplaints({ status, category, priority, page = 1, limit = 20 }, userId = null) {
+  const conditions = {};
+  if (userId) conditions.reportedBy = userId;
+  if (status) conditions.status = status;
+  if (category) conditions.category = category;
+  if (priority) conditions.priority = priority;
 
-  if (userId) {
-    conditions.push('c.reported_by = ?');
-    params.push(userId);
-  }
-  if (status)   { conditions.push('c.status = ?');   params.push(status); }
-  if (category) { conditions.push('c.category = ?'); params.push(category); }
-  if (priority) { conditions.push('c.priority = ?'); params.push(priority); }
-
-  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
-  const base = `FROM complaints c JOIN users u ON u.id = c.reported_by ${where}`;
-
-  const total = db.prepare(`SELECT COUNT(*) AS n ${base}`).get(...params).n;
-
+  const total = await Complaint.countDocuments(conditions);
   const pageNum = Math.max(1, parseInt(page) || 1);
   const limitNum = Math.max(1, parseInt(limit) || 20);
   const offset = (pageNum - 1) * limitNum;
 
-  const rows = db.prepare(
-    `SELECT c.*, u.name AS reporter_name ${base} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`
-  ).all(...params, limitNum, offset);
+  const rows = await Complaint.find(conditions)
+    .sort({ createdAt: -1 })
+    .skip(offset)
+    .limit(limitNum)
+    .lean();
+
+  const data = [];
+  for (const row of rows) {
+    let reporterName = null;
+    if (row.reportedBy) {
+      const user = await User.findById(row.reportedBy).select('name');
+      if (user) reporterName = user.name;
+    }
+    data.push({ ...formatComplaint(row), reportedBy: reporterName });
+  }
 
   return {
-    data:       rows.map(formatComplaint),
+    data,
     total,
-    page:       pageNum,
+    page: pageNum,
     totalPages: Math.ceil(total / limitNum),
   };
 }
 
-function assignStaff(code, staffKey) {
-  const staff = db.prepare('SELECT * FROM staff WHERE key = ?').get(staffKey);
+// Assign a complaint to a maintenance staff member.
+// Validates staff exists, then sets assignedTo and moves Pending -> In progress.
+async function assignStaff(code, staffKey) {
+  const Staff = require('../../models/Staff');
+  const staff = await Staff.findOne({ key: staffKey });
   if (!staff) {
     const err = new Error('Staff not found');
     err.status = 400;
     throw err;
   }
 
-  const complaint = db.prepare('SELECT * FROM complaints WHERE code = ?').get(code);
+  const complaint = await Complaint.findOne({ code });
   if (!complaint) {
     const err = new Error('Complaint not found');
     err.status = 404;
@@ -144,42 +197,54 @@ function assignStaff(code, staffKey) {
   }
 
   const newStatus = complaint.status === 'Pending' ? 'In progress' : complaint.status;
-  db.prepare('UPDATE complaints SET assigned_to = ?, status = ? WHERE code = ?').run(staffKey, newStatus, code);
+  complaint.assignedTo = staffKey;
+  complaint.status = newStatus;
+  await complaint.save();
 
   return getComplaintByCode(code, { role: 'admin' });
 }
 
-function updateStatus(code, newStatus) {
-  const complaint = db.prepare('SELECT * FROM complaints WHERE code = ?').get(code);
+// Update a complaint's status with valid transition checks (Pending -> In progress -> Resolved).
+async function updateStatus(code, newStatus) {
+  const complaint = await Complaint.findOne({ code });
   if (!complaint) {
     const err = new Error('Complaint not found');
     err.status = 404;
     throw err;
   }
   assertTransition(complaint.status, newStatus);
-  db.prepare('UPDATE complaints SET status = ? WHERE code = ?').run(newStatus, code);
+  complaint.status = newStatus;
+  await complaint.save();
   return getComplaintByCode(code, { role: 'admin' });
 }
 
-function escalate(code) {
-  const complaint = db.prepare('SELECT * FROM complaints WHERE code = ?').get(code);
+// Escalate a complaint's priority to High.
+async function escalate(code) {
+  const complaint = await Complaint.findOne({ code });
   if (!complaint) {
     const err = new Error('Complaint not found');
     err.status = 404;
     throw err;
   }
-  db.prepare("UPDATE complaints SET priority = 'High' WHERE code = ?").run(code);
+  complaint.priority = 'High';
+  await complaint.save();
   return getComplaintByCode(code, { role: 'admin' });
 }
 
-function checkDuplicate(location) {
-  const row = db.prepare(
-    `SELECT c.*, u.name AS reporter_name
-     FROM complaints c JOIN users u ON u.id = c.reported_by
-     WHERE LOWER(c.location) = LOWER(?) AND c.status != 'Resolved'
-     LIMIT 1`
-  ).get(location);
-  return row ? formatComplaint(row) : null;
+// Check for an existing open (non-resolved) complaint at the same location.
+// Used to warn students about potential duplicates before submitting.
+async function checkDuplicate(location) {
+  const row = await Complaint.findOne({
+    location: { $regex: new RegExp(`^${location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+    status: { $ne: 'Resolved' },
+  });
+  if (!row) return null;
+  let reporterName = null;
+  if (row.reportedBy) {
+    const user = await User.findById(row.reportedBy).select('name');
+    if (user) reporterName = user.name;
+  }
+  return { ...formatComplaint(row), reportedBy: reporterName };
 }
 
 module.exports = {
@@ -193,4 +258,5 @@ module.exports = {
   assertTransition,
   nextCode,
   VALID_CATEGORIES,
+  computePriority,
 };
