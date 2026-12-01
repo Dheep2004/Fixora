@@ -1,18 +1,12 @@
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+const mongoose = require('mongoose');
 
-const DB_PATH = path.join(__dirname, 'fixora.db');
-const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
+// Database connection helper using Mongoose.
+// Reads MONGO_URI from .env (defaults to local MongoDB on port 27017).
+function connectDb() {
+  const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/fixora';
+  return mongoose.connect(uri, {
+    dbName: 'fixora',
+  });
+}
 
-const db = new Database(DB_PATH);
-
-// Enable WAL for better concurrency and enforce foreign keys
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-
-// Run schema on startup (all statements are CREATE TABLE/INDEX IF NOT EXISTS)
-const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
-db.exec(schema);
-
-module.exports = db;
+module.exports = { connectDb };

@@ -2,8 +2,9 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { homePath } from '../utils.js';
 
-// Sends people to the login page if they are not signed in,
-// or to their own dashboard if they open a page for another role.
+// Route guard: only renders children if the user is authenticated.
+// If `role` is provided, also checks the user's role matches (admin-only pages).
+// Unauthenticated users are redirected to login; wrong-role users go to their own dashboard.
 export default function ProtectedRoute({ role, children }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/" replace />;

@@ -1,36 +1,53 @@
-import { NavLink } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 
-const NAV = {
-  student: [
-    { label: 'Dashboard', to: '/student', end: true },
-    { label: 'New Complaint', to: '/student/new' },
-    { label: 'Track Complaint', to: '/complaint' },
-  ],
-  admin: [
-    { label: 'Dashboard', to: '/admin', end: true },
-    { label: 'Complaint Details', to: '/complaint' },
-    { label: 'Maintenance Staff', to: '/admin/staff' },
-    { label: 'Reports & Analytics', to: '/admin/reports' },
-  ],
-};
-
-// Sidebar + page header shared by every logged-in page
+// Wraps every logged-in page with a shared sidebar + page header.
+// Handles mobile sidebar toggle via state + overlay.
 export default function Layout({ title, subtitle, children }) {
   const { user, logout } = useAuth();
-  const links = NAV[user.role] || NAV.student;
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Close sidebar when route changes on mobile
+  useEffect(() => {
+    if (window.innerWidth <= 800) setSidebarOpen(false);
+  }, [location.pathname]);
+
+  const isMobile = window.innerWidth <= 800;
+  const links = user.role === 'admin' ? NAV.admin : NAV.student;
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
+    <div className="app" style={{ position: 'relative' }}>
+      {/* Mobile menu toggle button (top-left) */}
+      {isMobile && (
+        <button className="menu-toggle" onClick={() => setSidebarOpen((o) => !o)}>
+          {sidebarOpen ? '✕ Close' : '☰ Menu'}
+        </button>
+      )}
+
+      {/* Mobile overlay */}
+      {isMobile && sidebarOpen && (
+        <div className={`overlay ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
+      )}
+
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="brand" style={{ cursor: 'pointer' }}>
           <div className="logo"><img src="/fixora-logo.jpg" alt="Fixora logo" /></div>
-          <div>Fixora<small>Complaint &amp; Maintenance</small></div>
+          <div>
+            Fixora<small>Complaint &amp; Maintenance</small>
+          </div>
         </div>
 
         <nav className="nav">
           {links.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => (isActive ? 'active' : '')}>
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => (isActive ? 'active' : '')}
+              onClick={() => { if (isMobile) setSidebarOpen(false); }}
+            >
               {item.label}
             </NavLink>
           ))}
@@ -58,3 +75,17 @@ export default function Layout({ title, subtitle, children }) {
     </div>
   );
 }
+
+const NAV = {
+  student: [
+    { label: 'Dashboard', to: '/student', end: true },
+    { label: 'New Complaint', to: '/student/new' },
+    { label: 'Track Complaint', to: '/complaint' },
+  ],
+  admin: [
+    { label: 'Dashboard', to: '/admin', end: true },
+    { label: 'Complaint Details', to: '/complaint' },
+    { label: 'Maintenance Staff', to: '/admin/staff' },
+    { label: 'Reports & Analytics', to: '/admin/reports' },
+  ],
+};

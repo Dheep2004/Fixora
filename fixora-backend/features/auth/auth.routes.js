@@ -6,6 +6,8 @@ const { asyncHandler } = require('../../middleware/errorHandler');
 
 const router = Router();
 
+// POST /api/auth/login
+// Validates email + password, verifies credentials, returns JWT token + user info.
 router.post(
   '/login',
   body('email').isEmail().withMessage('email is required'),
@@ -16,11 +18,13 @@ router.post(
       return res.status(400).json({ error: errors.array()[0].msg });
     }
     const { email, password } = req.body;
-    const result = loginUser(email, password);
+    const result = await loginUser(email, password);
     res.json(result);
   })
 );
 
+// GET /api/auth/me
+// Protected route: returns the logged-in user's profile using the JWT.
 router.get(
   '/me',
   verifyJwt,

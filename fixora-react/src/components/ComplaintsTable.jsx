@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import Badge from './Badge.jsx';
 
-// Table of complaints, used on both dashboards
+// Table of complaints used on both student and admin dashboards.
+// Renders each complaint as a row with ID (clickable link), issue, location,
+// priority badge, status badge, and assigned staff name.
 export default function ComplaintsTable({ list }) {
   return (
     <table>

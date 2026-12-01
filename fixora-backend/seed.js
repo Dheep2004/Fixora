@@ -1,50 +1,54 @@
 require('dotenv').config();
 const bcrypt = require('bcryptjs');
-const db = require('./db');
+const { connectDb } = require('./db');
+const User = require('./models/User');
+const Staff = require('./models/Staff');
 
+// Demo users seeded into the database for testing and presentations
 const USERS = [
-  { name: 'Dheeptha Kansal', email: 'student@college.edu', password: 'student123', role: 'student' },
-  { name: 'Admin User',      email: 'admin@college.edu',   password: 'admin123',   role: 'admin'   },
+  { name: 'Student User', email: 'student@college.edu', password: 'student123', role: 'student' },
+  { name: 'Admin User', email: 'admin@college.edu', password: 'admin123', role: 'admin' },
 ];
 
+// Demo maintenance staff seeded into the database
 const STAFF = [
-  { name: 'R. Kumar',          trade: 'Plumber',                  phone: '9800000001', key: 'R. Kumar (Plumber)'       },
-  { name: 'S. Verma',          trade: 'AV technician',            phone: '9800000002', key: 'S. Verma (AV)'            },
-  { name: 'M. Singh',          trade: 'Electrician',              phone: '9800000003', key: 'M. Singh (Electrician)'   },
-  { name: 'Housekeeping team', trade: 'Cleaning and sanitation',  phone: '9800000004', key: 'Housekeeping'             },
+  { name: 'R. Kumar', trade: 'Plumber', phone: '9800000001', key: 'R. Kumar (Plumber)' },
+  { name: 'S. Verma', trade: 'AV technician', phone: '9800000002', key: 'S. Verma (AV)' },
+  { name: 'M. Singh', trade: 'Electrician', phone: '9800000003', key: 'M. Singh (Electrician)' },
+  { name: 'Housekeeping team', trade: 'Cleaning and sanitation', phone: '9800000004', key: 'Housekeeping' },
 ];
 
-function seed() {
-  const insertUser = db.prepare(
-    'INSERT OR IGNORE INTO users (name, email, password, role) VALUES (?, ?, ?, ?)'
-  );
-  const insertStaff = db.prepare(
-    'INSERT OR IGNORE INTO staff (name, trade, phone, key) VALUES (?, ?, ?, ?)'
-  );
+async function seed() {
+  await connectDb();
 
-  const seedAll = db.transaction(() => {
-    for (const u of USERS) {
-      const hash = bcrypt.hashSync(u.password, 10);
-      const result = insertUser.run(u.name, u.email, hash, u.role);
-      if (result.changes > 0) {
-        console.log(`Created user: ${u.email} (${u.role})`);
-      } else {
-        console.log(`Skipped existing user: ${u.email}`);
-      }
+  // Insert demo users (skip if already present)
+  for (const u of USERS) {
+    const exists = await User.findOne({ email: u.email });
+    if (exists) {
+      console.log(`Skipped existing user: ${u.email}`);
+      continue;
     }
+    const hash = await bcrypt.hash(u.password, 10);
+    await User.create({ name: u.name, email: u.email, password: hash, role: u.role });
+    console.log(`Created user: ${u.email} (${u.role})`);
+  }
 
-    for (const s of STAFF) {
-      const result = insertStaff.run(s.name, s.trade, s.phone, s.key);
-      if (result.changes > 0) {
-        console.log(`Created staff: ${s.key}`);
-      } else {
-        console.log(`Skipped existing staff: ${s.key}`);
-      }
+  // Insert demo staff (skip if already present)
+  for (const s of STAFF) {
+    const exists = await Staff.findOne({ key: s.key });
+    if (exists) {
+      console.log(`Skipped existing staff: ${s.key}`);
+      continue;
     }
-  });
+    await Staff.create(s);
+    console.log(`Created staff: ${s.key}`);
+  }
 
-  seedAll();
   console.log('Seed complete.');
+  process.exit(0);
 }
 
-seed();
+seed().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
