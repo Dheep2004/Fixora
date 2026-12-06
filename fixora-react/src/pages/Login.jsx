@@ -7,9 +7,8 @@ import { homePath } from '../utils.js';
 
 export default function Login() {
   const { user, login } = useAuth();
-  const showToast = useToast();
-  const navigate = useNavigate();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

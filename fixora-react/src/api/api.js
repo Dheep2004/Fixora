@@ -28,6 +28,11 @@ async function http(method, path, body) {
 }
 
 export const api = {
+  // POST /auth/register  -> { token, id, name, email, role, roleLabel }
+  register(name, email, password, role) {
+    return http('POST', '/auth/register', { name, email, password, role });
+  },
+
   // POST /auth/login  -> { token, id, name, email, role, roleLabel }
   login(email, password, role) {
     return http('POST', '/auth/login', { email, password, role });
