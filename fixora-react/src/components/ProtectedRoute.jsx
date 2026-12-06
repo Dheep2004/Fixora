@@ -7,7 +7,7 @@ import { homePath } from '../utils.js';
 // Unauthenticated users are redirected to login; wrong-role users go to their own dashboard.
 export default function ProtectedRoute({ role, children }) {
   const { user } = useAuth();
-  if (!user) return <Navigate to="/" replace />;
+  if (!user) return <Navigate to="/login" replace />;
   if (role && user.role !== role) return <Navigate to={homePath(user.role)} replace />;
   return children;
 }

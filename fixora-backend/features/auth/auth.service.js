@@ -45,4 +45,4 @@ async function getProfile(userId) {
   };
 }
 
-module.exports = { loginUser, getProfile };
+module.exports = { registerUser, loginUser, getProfile };
