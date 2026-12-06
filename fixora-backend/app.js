@@ -29,6 +29,7 @@ app.use('/api/auth', require('./features/auth/auth.routes'));
 app.use('/api/complaints', require('./features/complaints/complaints.routes'));
 app.use('/api/staff', require('./features/staff/staff.routes'));
 app.use('/api/reports', require('./features/reports/reports.routes'));
+app.use('/api/contact', require('./features/contact/contact.routes'));
 
 // Centralized error handler (must be last middleware)
 app.use(errorHandler);

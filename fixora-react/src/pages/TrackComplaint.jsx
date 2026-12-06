@@ -8,7 +8,6 @@ import { useToast } from '../components/Toast.jsx';
 
 const STEPS = ['Submitted', 'Assigned', 'In progress', 'Resolved', 'Feedback'];
 
-// How many timeline steps are finished for a complaint
 function stepsDone(c) {
   if (c.status === 'Resolved') return 4;
   if (c.status === 'In progress') return 3;
@@ -27,16 +26,25 @@ export default function TrackComplaint() {
   const [commentText, setCommentText] = useState('');
   const [newComments, setNewComments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [priority, setPriority] = useState('');
 
   const load = useCallback(async () => {
-    if (!complaintId) return;
+    if (!complaintId) {
+      setComplaint(null);
+      setLoading(false);
+      return;
+    }
     try {
       const data = await api.getComplaint(complaintId);
       setComplaint(data);
-      if (data && data.assignedTo) setStaff(data.assignedTo);
+      if (data) {
+        if (data.assignedTo) setStaff(data.assignedTo);
+        setPriority(data.priority);
+      }
     } catch (err) {
       console.error(err);
       showToast('Complaint not found', 'error');
+      setComplaint(null);
     } finally {
       setLoading(false);
     }
@@ -55,7 +63,7 @@ export default function TrackComplaint() {
       load();
     } catch (err) {
       console.error(err);
-      showToast('Failed to assign staff', 'error');
+      showToast(err.message || 'Failed to assign staff', 'error');
     }
   }
 
@@ -66,7 +74,7 @@ export default function TrackComplaint() {
       load();
     } catch (err) {
       console.error(err);
-      showToast('Failed to update status', 'error');
+      showToast(err.message || 'Failed to update status', 'error');
     }
   }
 
@@ -77,7 +85,30 @@ export default function TrackComplaint() {
       load();
     } catch (err) {
       console.error(err);
-      showToast('Failed to escalate', 'error');
+      showToast(err.message || 'Failed to escalate', 'error');
+    }
+  }
+
+  async function changePriority() {
+    if (!priority) return;
+    try {
+      await api.updatePriority(complaint.id, priority);
+      showToast(`Priority changed to ${priority}`, 'success');
+      load();
+    } catch (err) {
+      console.error(err);
+      showToast(err.message || 'Failed to change priority', 'error');
+    }
+  }
+
+  async function selfPick() {
+    try {
+      await api.selfAssign(complaint.id);
+      showToast('You picked up this complaint', 'success');
+      load();
+    } catch (err) {
+      console.error(err);
+      showToast(err.message || 'Failed to pick up', 'error');
     }
   }
 
@@ -93,6 +124,8 @@ export default function TrackComplaint() {
 
   const done = stepsDone(complaint);
   const comments = [...(complaint.comments || []), ...newComments];
+  const isStaff = user.role === 'staff';
+  const isAdmin = user.role === 'admin';
 
   return (
     <Layout title={`Complaint ${complaint.id}`} subtitle={`${complaint.title} · ${complaint.location}`}>
@@ -119,7 +152,7 @@ export default function TrackComplaint() {
               Assigned to: {complaint.assignedTo || 'Unassigned'}
             </p>
 
-            {user.role === 'admin' && (
+            {isAdmin && (
               <>
                 <label htmlFor="staff">Assign to</label>
                 <select id="staff" value={staff} onChange={(e) => setStaff(e.target.value)}>
@@ -137,7 +170,29 @@ export default function TrackComplaint() {
                   )}
                   <button className="btn danger" onClick={escalate}>Escalate</button>
                 </div>
+
+                <label htmlFor="priority" style={{ marginTop: 12 }}>Change priority</label>
+                <div className="card-row">
+                  <select id="priority" value={priority} onChange={(e) => setPriority(e.target.value)}>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                  <button className="btn outline" onClick={changePriority} disabled={priority === complaint.priority}>Update</button>
+                </div>
               </>
+            )}
+
+            {isStaff && !complaint.assignedTo && complaint.status === 'Pending' && (
+              <div className="card-row" style={{ marginTop: 12 }}>
+                <button className="btn primary" onClick={selfPick}>Pick up this issue</button>
+              </div>
+            )}
+
+            {isStaff && complaint.assignedTo && complaint.status !== 'Resolved' && (
+              <div className="card-row" style={{ marginTop: 12 }}>
+                <button className="btn outline" onClick={() => setStatus('Resolved')}>Mark resolved</button>
+              </div>
             )}
           </section>
 

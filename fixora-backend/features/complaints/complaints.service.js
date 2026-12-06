@@ -247,12 +247,72 @@ async function checkDuplicate(location) {
   return { ...formatComplaint(row), reportedBy: reporterName };
 }
 
+// List available (unassigned, pending) complaints that staff can self-pick.
+async function listAvailableComplaints() {
+  const rows = await Complaint.find({ assignedTo: null, status: 'Pending' })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const data = [];
+  for (const row of rows) {
+    let reporterName = null;
+    if (row.reportedBy) {
+      const user = await User.findById(row.reportedBy).select('name');
+      if (user) reporterName = user.name;
+    }
+    data.push({ ...formatComplaint(row), reportedBy: reporterName });
+  }
+  return data;
+}
+
+// Staff self-assigns a complaint to themselves.
+// Sets assignedTo to the staff user's name/key and moves status to In progress.
+async function selfAssign(code, staffKey) {
+  const complaint = await Complaint.findOne({ code });
+  if (!complaint) {
+    const err = new Error('Complaint not found');
+    err.status = 404;
+    throw err;
+  }
+  if (complaint.assignedTo) {
+    const err = new Error('Complaint already assigned');
+    err.status = 400;
+    throw err;
+  }
+
+  complaint.assignedTo = staffKey;
+  complaint.status = 'In progress';
+  await complaint.save();
+
+  return getComplaintByCode(code, { role: 'staff' });
+}
+
+// Admin updates a complaint's priority (High/Medium/Low).
+async function updatePriority(code, priority) {
+  const complaint = await Complaint.findOne({ code });
+  if (!complaint) {
+    const err = new Error('Complaint not found');
+    err.status = 404;
+    throw err;
+  }
+  if (!['High', 'Medium', 'Low'].includes(priority)) {
+    const err = new Error('Invalid priority');
+    err.status = 400;
+    throw err;
+  }
+  complaint.priority = priority;
+  await complaint.save();
+  return getComplaintByCode(code, { role: 'admin' });
+}
 module.exports = {
   createComplaint,
   getComplaintByCode,
   listComplaints,
+  listAvailableComplaints,
   assignStaff,
+  selfAssign,
   updateStatus,
+  updatePriority,
   escalate,
   checkDuplicate,
   assertTransition,

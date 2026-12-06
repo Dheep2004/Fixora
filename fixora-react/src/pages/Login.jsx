@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, Link } from 'react-router-dom';
 import { api } from '../api/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -9,7 +9,7 @@ export default function Login() {
   const { user, login } = useAuth();
   const showToast = useToast();
   const navigate = useNavigate();
-  const [role, setRole] = useState('student');
+  const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -42,12 +42,6 @@ export default function Login() {
           <div className="logo"><img src="/fixora-logo.jpg" alt="Fixora logo" /></div>
           <div>Fixora<small>Complaint &amp; Maintenance</small></div>
         </div>
-
-        <label htmlFor="role">I am a</label>
-        <select id="role" value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="student">Student</option>
-          <option value="admin">Admin</option>
-        </select>
 
         <label htmlFor="email">Email</label>
         <input id="email" type="email" placeholder="you@college.edu" value={email} onChange={(e) => setEmail(e.target.value)} />

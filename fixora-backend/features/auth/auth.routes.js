@@ -1,6 +1,6 @@
 const { Router } = require('express');
 const { body, validationResult } = require('express-validator');
-const { loginUser, getProfile } = require('./auth.service');
+const { registerUser, loginUser, getProfile } = require('./auth.service');
 const { verifyJwt } = require('../../middleware/auth');
 const { asyncHandler } = require('../../middleware/errorHandler');
 

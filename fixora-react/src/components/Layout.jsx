@@ -71,6 +71,9 @@ export default function Layout({ title, subtitle, children }) {
           <div className="avatar" title={user.name}>{user.name[0]}</div>
         </div>
         {children}
+        <footer style={{ marginTop: 'auto', paddingTop: 16, textAlign: 'center', color: 'var(--muted)', fontSize: 12, borderTop: '1px solid var(--line)' }}>
+          <span>&copy; 2026 Fixora — Campus Complaint &amp; Maintenance Management. All rights reserved.</span>
+        </footer>
       </main>
     </div>
   );

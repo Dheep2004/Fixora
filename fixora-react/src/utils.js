@@ -6,7 +6,9 @@ export function countBy(list, field, value) {
 
 // Where each role lands after login
 export function homePath(role) {
-  return role === 'admin' ? '/admin' : '/student';
+  if (role === 'admin') return '/admin';
+  if (role === 'staff') return '/staff';
+  return '/student';
 }
 
 // Simple keyword-based priority suggestion (the real backend should do this too)
